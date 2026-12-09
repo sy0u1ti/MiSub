@@ -8,6 +8,7 @@
  * - 输出链路只读快照，仅在「该订阅还没有快照」或「配置指纹变化」时懒初始化一次。
  */
 
+
 import { StorageFactory, SettingsCache, ensureD1Schema } from '../storage-adapter.js';
 import { fetchWithRetry } from './fetch-utils.js';
 import { buildFetchProxyUrl } from '../utils/fetch-proxy-utils.js';
@@ -18,6 +19,19 @@ import { encodeArrayBufferToBase64 } from '../modules/utils/node-cleaner.js';
 import { isSuspiciousNodeCountDrop } from './node-cache-service.js';
 import { applySubscriptionTransforms } from './subscription-node-transform.js';
 import { KV_KEY_SETTINGS } from '../modules/config.js';
+
+// 与 subscription-service 保持一致：带账号密码与端口的 http(s) URL 是代理手动节点，不是远程订阅。
+function isHttpProxyNodeUrl(url) {
+    if (typeof url !== 'string') return false;
+    try {
+        const parsed = new URL(url.trim());
+        if (!/^https?:$/.test(parsed.protocol)) return false;
+        if (!parsed.username || !parsed.port) return false;
+        return parsed.pathname === '' || parsed.pathname === '/';
+    } catch {
+        return false;
+    }
+}
 
 const DEFAULT_FETCH_TIMEOUT_MS = 18000;
 const DEFAULT_REFRESH_LIMIT = 2;
@@ -379,6 +393,7 @@ export async function maybeRefreshDueNodes(context, subscriptions = null, option
             sub.enabled !== false &&
             typeof sub.url === 'string' &&
             /^https?:\/\//i.test(sub.url) &&
+            !isHttpProxyNodeUrl(sub.url) &&
             sub.autoUpdate !== false
     );
     if (remoteSubs.length === 0) return { scheduled: 0, skipped: true, reason: 'no-subscriptions' };
@@ -479,7 +494,8 @@ function collectRemoteSubscriptions(subscriptions = []) {
             sub?.id &&
             sub.enabled !== false &&
             typeof sub.url === 'string' &&
-            /^https?:\/\//i.test(sub.url)
+            /^https?:\/\//i.test(sub.url) &&
+            !isHttpProxyNodeUrl(sub.url)
     );
 }
 

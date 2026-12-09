@@ -28,9 +28,25 @@ import {
     applySubscriptionTransforms as applySubscriptionTransformsShared,
 } from './subscription-node-transform.js';
 
+// 带账号密码与端口、且无订阅路径的 http(s) URL 是 HTTP 代理手动节点，
+// 不能当机场订阅拉取（否则每次生成都会等满超时重试）。
+export function isHttpProxyNodeUrl(url) {
+    if (typeof url !== 'string') return false;
+    try {
+        const parsed = new URL(url.trim());
+        if (!/^https?:$/.test(parsed.protocol)) return false;
+        if (!parsed.username || !parsed.port) return false;
+        return parsed.pathname === '' || parsed.pathname === '/';
+    } catch {
+        return false;
+    }
+}
+
 /**
  * 订阅获取配置常量
  */
+
+
 const FETCH_CONFIG = {
     TIMEOUT: 18000, // 单次请求超时 18 秒
     MAX_RETRIES: 2, // 最多重试 2 次
@@ -679,7 +695,7 @@ export async function generateCombinedNodeList(
     const manualSubSourceGroups = misubs.filter((sub) => {
         if (sub?.isFromSubProfile) return true;
         const url = typeof sub?.url === 'string' ? sub.url.trim() : '';
-        return Boolean(url) && !/^https?:\/\//i.test(url);
+        return Boolean(url) && (!/^https?:\/\//i.test(url) || isHttpProxyNodeUrl(url));
     });
 
     let manualProcessedLines = [];
@@ -723,6 +739,7 @@ export async function generateCombinedNodeList(
             sub &&
             sub.url &&
             /^https?:\/\//i.test(sub.url) &&
+            !isHttpProxyNodeUrl(sub.url) &&
             !/^https?:\/\/[^/?#]+:\d+\/?#/i.test(sub.url)
     );
     const limiter = createConcurrencyLimiter(FETCH_CONFIG.CONCURRENCY);
